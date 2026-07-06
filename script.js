@@ -219,12 +219,30 @@ document.addEventListener('DOMContentLoaded', () => {
       const card = entry.target;
       const video = card.querySelector('video');
       const src = card.dataset.videoSrc;
-      if (video && src && !video.src) {
-        video.src = src;
-        video.load();
-        video.addEventListener('loadeddata', () => {
-          card.classList.add('video-loaded');
-        }, { once: true });
+      if (video && src && !video.src && !video.hls) {
+        if (src.endsWith('.m3u8')) {
+          if (Hls.isSupported()) {
+            const hls = new Hls({ maxMaxBufferLength: 5, enableWorker: true });
+            hls.loadSource(src);
+            hls.attachMedia(video);
+            video.hls = hls;
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+              card.classList.add('video-loaded');
+            });
+          } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = src;
+            video.load();
+            video.addEventListener('loadedmetadata', () => {
+              card.classList.add('video-loaded');
+            }, { once: true });
+          }
+        } else {
+          video.src = src;
+          video.load();
+          video.addEventListener('loadeddata', () => {
+            card.classList.add('video-loaded');
+          }, { once: true });
+        }
       }
       videoLoadObs.unobserve(card);
     });
@@ -244,13 +262,33 @@ document.addEventListener('DOMContentLoaded', () => {
 
     card.addEventListener('mouseenter', () => {
       const src = card.dataset.videoSrc;
-      if (src && !video.src) {
-        video.src = src;
-        video.load();
-        video.addEventListener('loadeddata', () => {
-          card.classList.add('video-loaded');
-          video.play().catch(() => {});
-        }, { once: true });
+      if (src && !video.src && !video.hls) {
+        if (src.endsWith('.m3u8')) {
+          if (Hls.isSupported()) {
+            const hls = new Hls({ maxMaxBufferLength: 5, enableWorker: true });
+            hls.loadSource(src);
+            hls.attachMedia(video);
+            video.hls = hls;
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+              card.classList.add('video-loaded');
+              video.play().catch(() => {});
+            });
+          } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = src;
+            video.load();
+            video.addEventListener('loadedmetadata', () => {
+              card.classList.add('video-loaded');
+              video.play().catch(() => {});
+            }, { once: true });
+          }
+        } else {
+          video.src = src;
+          video.load();
+          video.addEventListener('loadeddata', () => {
+            card.classList.add('video-loaded');
+            video.play().catch(() => {});
+          }, { once: true });
+        }
       } else {
         video.play().catch(() => {});
       }
@@ -258,7 +296,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     card.addEventListener('mouseleave', () => {
       video.pause();
-      video.currentTime = 0;
+      try { video.currentTime = 0; } catch (e) {}
     });
 
     card.addEventListener('click', () => {
@@ -274,15 +312,42 @@ document.addEventListener('DOMContentLoaded', () => {
   const modalBg  = document.querySelector('.v-modal-bg');
 
   function openModal(src) {
-    modalVid.src = src;
-    modalVid.load();
+    if (src.endsWith('.m3u8')) {
+      if (Hls.isSupported()) {
+        if (modalVid.hls) {
+          modalVid.hls.destroy();
+        }
+        const hls = new Hls({ maxMaxBufferLength: 10, enableWorker: true });
+        hls.loadSource(src);
+        hls.attachMedia(modalVid);
+        modalVid.hls = hls;
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          modalVid.play().catch(() => {});
+        });
+      } else if (modalVid.canPlayType('application/vnd.apple.mpegurl')) {
+        modalVid.src = src;
+        modalVid.load();
+        modalVid.addEventListener('loadedmetadata', () => {
+          modalVid.play().catch(() => {});
+        }, { once: true });
+      }
+    } else {
+      modalVid.src = src;
+      modalVid.load();
+      modalVid.addEventListener('loadeddata', () => {
+        modalVid.play().catch(() => {});
+      }, { once: true });
+    }
     modal.classList.add('active');
     document.body.style.overflow = 'hidden';
-    setTimeout(() => modalVid.play().catch(() => {}), 400);
   }
 
   function closeModal() {
     modalVid.pause();
+    if (modalVid.hls) {
+      modalVid.hls.destroy();
+      modalVid.hls = null;
+    }
     modal.classList.remove('active');
     document.body.style.overflow = '';
     setTimeout(() => { modalVid.removeAttribute('src'); modalVid.load(); }, 400);
